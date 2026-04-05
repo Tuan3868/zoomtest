@@ -9,7 +9,7 @@ document.getElementById("info").innerText = name + " - Room: " + roomId;
 
 let localStream;
 let peers = {};
-let videoElements = {}; // tránh trùng video
+let videoElements = {}; // chống trùng video
 
 const config = {
   iceServers: [
@@ -39,12 +39,15 @@ async function getMedia() {
 // 🚀 START
 getMedia().then((stream) => {
   localStream = stream;
+
+  console.log("Audio tracks:", stream.getAudioTracks());
+
   addVideo("me", stream, true);
 
   socket.emit("join-room", { roomId, name });
 });
 
-// 👥 DANH SÁCH USER
+// 👥 USER CŨ
 socket.on("all-users", (users) => {
   users.forEach((user) => {
     if (user.id !== socket.id) {
@@ -96,8 +99,8 @@ socket.on("signal", async ({ from, data }) => {
   if (data.candidate) {
     try {
       await peer.addIceCandidate(new RTCIceCandidate(data.candidate));
-    } catch (e) {
-      console.log("ICE error", e);
+    } catch (err) {
+      console.log("ICE error:", err);
     }
   }
 });
@@ -109,14 +112,18 @@ function createPeer(userId, initiator) {
   const peer = new RTCPeerConnection(config);
   peers[userId] = peer;
 
-  // add stream
+  // add audio + video
   localStream.getTracks().forEach((track) => {
     peer.addTrack(track, localStream);
   });
 
-  // nhận video + audio
+  // nhận stream
   peer.ontrack = (e) => {
+    console.log("ontrack:", userId);
+
     const stream = e.streams[0];
+    if (!stream) return;
+
     addVideo(userId, stream);
   };
 
@@ -132,6 +139,7 @@ function createPeer(userId, initiator) {
   if (initiator) {
     peer.createOffer().then((offer) => {
       peer.setLocalDescription(offer);
+
       socket.emit("signal", {
         to: userId,
         data: { sdp: offer },
@@ -142,7 +150,7 @@ function createPeer(userId, initiator) {
   return peer;
 }
 
-// 🎥 HIỂN VIDEO (FIX TRÙNG)
+// 🎥 HIỂN VIDEO (FIX AUDIO + TRÙNG)
 function addVideo(id, stream, mute = false) {
   if (videoElements[id]) return;
 
@@ -152,9 +160,29 @@ function addVideo(id, stream, mute = false) {
   video.playsInline = true;
   video.muted = mute;
 
+  video.onloadedmetadata = () => {
+    video.play().catch(() => {
+      console.log("Autoplay bị chặn");
+    });
+  };
+
+  // click để bật tiếng
+  video.addEventListener("click", () => {
+    video.muted = false;
+    video.play();
+  });
+
   videoGrid.append(video);
   videoElements[id] = video;
 }
+
+// 🔥 CLICK 1 PHÁT BẬT TOÀN BỘ AUDIO
+document.body.addEventListener("click", () => {
+  document.querySelectorAll("video").forEach((v) => {
+    v.muted = false;
+    v.play();
+  });
+});
 
 // 🎤 MIC
 function toggleMic() {
@@ -173,7 +201,7 @@ function leave() {
   window.location.href = "/";
 }
 
-// 🖥️ SHARE
+// 🖥️ SHARE MÀN HÌNH
 async function shareScreen() {
   const screen = await navigator.mediaDevices.getDisplayMedia({
     video: true,
